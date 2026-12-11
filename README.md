@@ -7,8 +7,8 @@
 # iran-insurance-mcp: Iran insurance (بیمه) MCP server for AI agents, BimeBazar + Azki
 
 **iran-insurance-mcp is an unofficial, read-only MCP server that lets an AI agent compare Iranian insurance on two marketplaces, BimeBazar (بیمه‌بازار, bimebazar.com) and Azki (ازکی, azki.com), side by side.**<br>
-Its 18 tools rank insurers by rating, compare live travel insurance prices from both sites in one call, and quote third-party car insurance (بیمه شخص ثالث), car body (بیمه بدنه), motorcycle, fire (آتش‌سوزی) and supplementary health (بیمه تکمیلی) on BimeBazar.<br>
-No API key or account is needed; it works in Claude, Cursor, Copilot and any other MCP client.
+Its 18 tools rank insurers by rating, compare live travel insurance prices from both sites in one call, and request car body (بیمه بدنه), motorcycle, fire (آتش‌سوزی) and supplementary health (بیمه تکمیلی) quotes on BimeBazar. Third-party car quotes (بیمه شخص ثالث) currently require a BimeBazar sign-in.<br>
+The public tools work without an API key in Claude, Cursor, Copilot and any other MCP client.
 
 [![PyPI](https://img.shields.io/pypi/v/iran-insurance-mcp?color=2563eb)](https://pypi.org/project/iran-insurance-mcp/)
 [![Python](https://img.shields.io/pypi/pyversions/iran-insurance-mcp)](https://pypi.org/project/iran-insurance-mcp/)
@@ -32,7 +32,7 @@ No API key or account is needed; it works in Claude, Cursor, Copilot and any oth
 - **Auth:** none. Optional `IRAN_INSURANCE_MCP_PROXY` (HTTP proxy URL, or a comma-separated list) applies to both sites; system proxy settings are ignored.
 - **Access:** read-only. It cannot log in, buy, pay or file a claim, and never asks for a national ID, phone number or plate.
 - **Tools:** 18, all prefixed `ins_`. Five take `provider` (`all` default, `bimebazar`, `azki`) and answer with one block per provider; if one site fails its block holds an `error` and the other still answers.
-- **Use when:** the user asks which insurer is rated best, what third-party, body, motorcycle, fire or supplementary health insurance costs, what travel insurance costs on each site, where to file a claim, or how an insurance line works.
+- **Use when:** the user asks which insurer is rated best, what body, motorcycle, fire or supplementary health insurance costs, what travel insurance costs on each site, where to file a claim, or how an insurance line works.
 - **Do not use when:** the user needs a purchase, a life insurance price, or a plate/national-ID inquiry.
 - **Output:** compact JSON. Prices are Toman unless a field says otherwise, years Jalali, text Persian.
 - **Rate limit:** BimeBazar allows about 25-30 calls per minute per IP. A travel comparison uses about five calls; do not loop.
@@ -44,7 +44,6 @@ Last verified: 2026-11-01.
 
 - **Compare insurers** (شرکت‌های بیمه) with each site's ratings: BimeBazar market share, satisfaction and solvency; Azki service stats and customer rating
 - **Compare travel insurance** (بیمه مسافرتی) prices from both sites for the same trip in one call, by country name and stay length
-- **Quote third-party car insurance** (بیمه شخص ثالث), cheapest first, with or without a previous policy (BimeBazar)
 - **Quote car body** (بیمه بدنه), **motorcycle**, **home fire** (بیمه آتش‌سوزی) and **supplementary health** (بیمه تکمیلی) for one person, several people or a family (BimeBazar)
 - **Estimate a car's market value** and list optional body covers and no-claim discount steps (Azki)
 - **Find vehicles and places**: brand and model ids from both catalogs, provinces and cities with each site's ids
@@ -53,11 +52,11 @@ Last verified: 2026-11-01.
 
 Example prompts:
 
-- "Compare Iranian car insurance prices from an AI agent: which insurer is cheapest for third-party insurance on a Peugeot 206?"
+- "How does third-party insurance work for a Peugeot 206?"
 - "Compare travel insurance for Turkey for 7 days on BimeBazar and Azki."
 - "Which Iranian insurance company has the best customer satisfaction and claim payment?"
 - "Where can I file a car damage claim with this insurer in Tehran?"
-- <span dir="rtl">ارزان‌ترین بیمه شخص ثالث برای پژو ۲۰۶ کدام شرکت است؟</span>
+- <span dir="rtl">بیمه شخص ثالث برای پژو ۲۰۶ چگونه کار می‌کند؟</span>
 - <span dir="rtl">قیمت بیمه مسافرتی ترکیه برای ۷ روز در بیمه‌بازار و ازکی را مقایسه کن.</span>
 - <span dir="rtl">کدام شرکت بیمه بیشترین رضایت مشتری را دارد؟</span>
 
@@ -129,7 +128,7 @@ BimeBazar only:
 
 | Tool | What it does |
 |---|---|
-| `ins_quote_third_party` | Live third-party car prices from every insurer, cheapest first (with or without a previous policy). |
+| `ins_quote_third_party` | Requests third-party car prices. BimeBazar currently requires sign-in for this request. |
 | `ins_quote_motorcycle` | Live motorcycle third-party prices. |
 | `ins_quote_car_body` | Live car body insurance prices. |
 | `ins_quote_fire` | Live home fire insurance prices. |
@@ -154,7 +153,7 @@ Migrating from the single-site servers: `bb_insurers`/`az_companies` -> `ins_ins
 
 ## Limits
 
-- Azki does not show car (third-party, body, motorcycle), health, life or fire premiums without a phone number, so only BimeBazar prices those. Life insurance offers are empty on BimeBazar too (it also asks for a phone number first).
+- Azki requires a phone number for car (third-party, body, motorcycle), health, life or fire premiums. BimeBazar requires sign-in for third-party car quotes and a phone number for life insurance offers.
 - The Sanhab plate/national-ID inquiry is not exposed; `ins_content('sanhab')` explains it.
 - BimeBazar rate-limits one IP to about 25-30 calls per minute (HTTP 429); the client backs off and retries, and a travel comparison uses about five calls.
 - Azki travel prices come as the API sends them; their currency is not confirmed (they sit on the same scale as BimeBazar's Toman prices). `medical_cover` is a foreign-currency amount, not Toman.
@@ -166,13 +165,13 @@ Migrating from the single-site servers: `bb_insurers`/`az_companies` -> `ins_ins
 <details>
 <summary><b>How can an AI agent compare Iranian car insurance prices?</b></summary>
 
-Add `iran-insurance-mcp`, then ask in plain language. The agent finds the vehicle with `ins_vehicles`, then calls `ins_quote_third_party` (or `ins_quote_car_body`), which returns every insurer's live BimeBazar price, cheapest first. Azki's car prices are not public without a phone number, so they are not included.
+The agent finds the vehicle with `ins_vehicles`, then calls `ins_quote_car_body` for BimeBazar body insurance prices. Third-party quotes require BimeBazar sign-in. Azki asks for a phone number for car prices.
 </details>
 
 <details>
 <summary><b>What is the difference between BimeBazar and Azki?</b></summary>
 
-Both are Iranian online insurance marketplaces (بیمه‌بازار and ازکی) that list the same insurers. BimeBazar shows live prices for third-party, body, motorcycle, fire and supplementary health without login; Azki shows them only after a phone number, but shows travel prices, car value estimates and company ratings. This server merges what each shows publicly.
+Both are Iranian online insurance marketplaces (بیمه‌بازار and ازکی) that list the same insurers. BimeBazar shows live prices for body, motorcycle, fire and supplementary health. Azki publishes travel prices, car value estimates and company ratings. This server merges what each shows publicly.
 </details>
 
 <details>

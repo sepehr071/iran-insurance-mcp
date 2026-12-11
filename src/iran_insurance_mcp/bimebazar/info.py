@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import json
 import re
 from typing import Annotated, Any, Literal
 
@@ -121,7 +122,7 @@ async def locations(
 
     Without a query only the 31 provinces are listed; with one, the matching provinces and cities.
     """
-    prov = await fetch("/insurance_api/damage-centers-cities/", ttl=CACHE_LONG)
+    prov = await fetch("/insurance_api/damage-centers-cities/", ttl=CACHE_LONG, general=True)
     if not query:
         return {"provinces": [{"name": p["province_name"], "name_fa": p["province_name_fa"]} for p in prov]}
     out = []
@@ -148,7 +149,7 @@ async def vehicles(
     Without a query only brands are listed; with one, the matching brands and their matching models.
     """
     d = await fetch("/api/web_config/car_info/", ttl=CACHE_LONG)
-    brands = [c for c in d["cars_list"] if c["type"] == vehicle_type]
+    brands = [c for c in d["cars_list"] if c["type"].lower() == vehicle_type]
     if not query:
         return {
             "count": len(brands),
@@ -173,10 +174,27 @@ async def travel_countries(
 
     The ids are the site's own, not phone or ISO codes.
     """
-    steps = (await page_props("travel-insurance")).get("wizardFlow", {}).get("steps", [])
+    text = await fetch("/travel-insurance/", html=True, ttl=CACHE_LONG, general=True)
+    steps = page_props(text).get("wizardFlow", {}).get("steps", [])
     countries = next((s["data"] for s in steps if s.get("identifier") == "START"), [])
+    if not countries:
+        raise ApiError("BimeBazar returned no travel destination list.")
     found = [{"id": c["value"], "name": c["label"]} for c in countries if _has(query, c["label"])]
     return {"count": len(found), "countries": found[:60]}
+
+
+def _structured_faq(text: str) -> list[dict[str, str]]:
+    for script in re.finditer(r'<script\b[^>]*\btype="application/ld\+json"[^>]*>(.*?)</script>', text, re.S):
+        try:
+            data = json.loads(script.group(1))
+        except ValueError:
+            continue
+        if isinstance(data, dict) and data.get("@type") == "FAQPage":
+            return [
+                {"q": _text(item["name"]), "a": _text(item["acceptedAnswer"]["text"])}
+                for item in data.get("mainEntity", [])
+            ]
+    return []
 
 
 async def faq(
@@ -189,17 +207,22 @@ async def faq(
 
     Use for rules and how-to questions (documents, discounts, delays), not for prices.
     """
-    items = (await page_props(page)).get("content", {}).get("items", [])
+    text = await fetch(f"/{page.strip('/')}/", html=True, ttl=CACHE_LONG)
+    items = page_props(text).get("content", {}).get("items", [])
     faq = [
         {"q": _text(i.get("title")), "a": _text(i.get("text"))}
         for it in items
         if it.get("item_type") == "faq"
         for i in it.get("items", [])
     ]
+    if not faq:
+        faq = _structured_faq(text)
     intro = next((_text(it.get("text")) for it in items if it.get("item_type") == "short_explanation"), None)
-    faq = [f for f in faq if _has(query, f["q"], f["a"])]
+    if not intro and (description := re.search(r'<meta\s+name="description"\s+content="([^"]*)"', text)):
+        intro = _text(description.group(1))
     if not faq and not intro:
         raise ApiError(f"No FAQ found on the '{page}' page.")
+    faq = [f for f in faq if _has(query, f["q"], f["a"])]
     return {"page": page, "intro": intro, "faq": faq[:30]}
 
 

@@ -2,7 +2,7 @@ import httpx
 import pytest
 from conftest import fixture, page
 
-from iran_insurance_mcp.bimebazar import http
+from iran_insurance_mcp.bimebazar import http, info
 
 pytestmark = pytest.mark.anyio
 
@@ -245,9 +245,17 @@ async def test_request_headers_match_the_sites_frontend(api):
 
 async def test_page_props_navigation_headers(api):
     api["/travel-insurance/"] = page("page_travel.html")
-    await http.page_props("travel-insurance")
+    await info.travel_countries()
     h = api.calls[-1].headers
     assert h["accept"].startswith("text/html") and (h["sec-fetch-mode"], h["sec-fetch-dest"]) == (
         "navigate",
         "document",
     )
+
+
+async def test_general_host_accepts_only_known_routes(api):
+    with pytest.raises(http.ApiError, match="unexpected general.bimebazar.com path"):
+        await http.fetch("/thirdparty/api/offers/", general=True)
+    with pytest.raises(http.ApiError, match="Refusing to call unexpected host"):
+        await http.fetch("@general.bimebazar.com/other/")
+    assert not api.calls

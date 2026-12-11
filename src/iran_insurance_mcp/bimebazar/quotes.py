@@ -67,7 +67,7 @@ async def _quote(
     insurance: str, pairs: list[tuple[str, Any]], coverage: float | None = None, covers: bool = False, limit: int = 40
 ) -> dict[str, Any]:
     pairs = [(k, str(v).lower() if isinstance(v, bool) else v) for k, v in pairs if v is not None]
-    body = await fetch(f"/{insurance}/api/offers/", pairs)
+    body = await fetch(f"/{insurance}/api/offers/", pairs, general=insurance == "travel")
     d = body.get("data") or {}
     offers = sorted((_offer(o, coverage, covers) for o in d.get("offers") or []), key=lambda x: x["price_toman"] or 0)
     out: dict[str, Any] = {"count": len(offers), "offers": offers[:limit]}
@@ -142,7 +142,7 @@ async def ins_quote_third_party(
     """Get live third-party (شخص ثالث) car insurance prices from every insurer BimeBazar sells, cheapest first.
 
     BimeBazar only. Call ins_vehicles first for brand/model values, ins_insurers for previous_company. Prices are
-    Toman for the whole term; no personal data needed.
+    Toman for the whole term. BimeBazar may require a signed-in user for this request.
     """
     pairs: list[tuple[str, Any]] = [
         ("vehicle_type", vehicle_type),
