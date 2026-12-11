@@ -21,8 +21,8 @@ from httpx_curl_cffi import AsyncCurlTransport
 from mcp.server.mcpserver.exceptions import ToolError
 
 SITE = "https://bimebazar.com"
-# Doubles as the host allowlist. The web app (Next.js) calls these paths same-origin (checked in Chrome 2026-11-01).
-HOSTS = {"bimebazar.com"}
+GENERAL_SITE = "https://general.bimebazar.com"
+GENERAL_PATHS = {"/insurance_api/damage-centers-cities/", "/travel-insurance/", "/travel/api/offers/"}
 
 HEADERS = {
     # User-Agent, sec-ch-ua and TLS come from the impersonated Chrome profile (see _get_client).
@@ -132,7 +132,12 @@ def _get_client() -> tuple[httpx.AsyncClient, asyncio.Semaphore]:
 
 
 async def fetch(
-    path: str, params: dict[str, Any] | list[tuple[str, Any]] | None = None, ttl: int = CACHE_TTL, html: bool = False
+    path: str,
+    params: dict[str, Any] | list[tuple[str, Any]] | None = None,
+    ttl: int = CACHE_TTL,
+    html: bool = False,
+    *,
+    general: bool = False,
 ) -> Any:
     """GET a bimebazar.com API path the way the web app does and return the parsed JSON body.
 
@@ -141,9 +146,12 @@ async def fetch(
     with jittered exponential backoff or after Retry-After when sent. 403 is never retried.
     """
     query = list(params.items()) if isinstance(params, dict) else list(params or [])
-    url = SITE + path
+    if general and path not in GENERAL_PATHS:
+        raise ApiError(f"Refusing to call unexpected general.bimebazar.com path {path}.")
+    site = GENERAL_SITE if general else SITE
+    url = site + path
     host = httpx.URL(url).host
-    if host not in HOSTS:
+    if host != httpx.URL(site).host:
         raise ApiError(f"Refusing to call unexpected host {host}.")
     key = (url, tuple(sorted((k, str(v)) for k, v in query)), html)
     if (hit := _cache.get(key)) and time.monotonic() - hit[0] < ttl:
@@ -154,7 +162,7 @@ async def fetch(
     else:
         # The web app's own fetch calls (checked in Chrome 2026-11-01): Accept */*, a JSON content-type even on GET,
         # same-origin with the compare page as Referer. It also sends an empty `authorization`; not sent here.
-        headers = {"Referer": f"{SITE}/", "Accept": "*/*", "Content-Type": "application/json"}
+        headers = {"Referer": f"{site}/", "Accept": "*/*", "Content-Type": "application/json"}
         headers |= {"sec-fetch-site": "same-origin"}
     for attempt in range(MAX_RETRIES + 1):
         last = attempt == MAX_RETRIES
@@ -268,10 +276,7 @@ def _status_message(r: httpx.Response, host: str, content: bytes) -> str:
 _NEXT_DATA = re.compile(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', re.S)
 
 
-async def page_props(slug: str) -> dict[str, Any]:
-    """pageProps of a public landing page (the JSON Next.js embeds for rendering): FAQ text, wizard option lists."""
-    text = await fetch(f"/{slug.strip('/')}/", html=True, ttl=CACHE_LONG)
+def page_props(text: str) -> dict[str, Any]:
+    """Read pageProps from HTML if the site embeds it for rendering."""
     m = _NEXT_DATA.search(text)
-    if not m:
-        raise ApiError(f"{SITE} returned no page data for '{slug}' (not a landing page, or a browser check).")
-    return json_lib.loads(m.group(1)).get("props", {}).get("pageProps", {})
+    return json_lib.loads(m.group(1)).get("props", {}).get("pageProps", {}) if m else {}

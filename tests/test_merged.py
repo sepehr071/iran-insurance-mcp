@@ -83,8 +83,13 @@ async def test_all_providers_failing_is_an_error(client, api):
     assert bad.is_error and "bimebazar:" in bad.content[0].text and "azki:" in bad.content[0].text
 
 
-async def test_vehicles_side_by_side_and_type_mapping(client, api):
-    api["/api/web_config/car_info/"] = fixture("car_info.json")
+@pytest.mark.parametrize("uppercase", [False, True])
+async def test_vehicles_side_by_side_and_type_mapping(client, api, uppercase):
+    catalog = fixture("car_info.json")
+    if uppercase:
+        for brand in catalog["cars_list"]:
+            brand["type"] = brand["type"].upper()
+    api["/api/web_config/car_info/"] = catalog
     api["/api/product/vehicle/models/body"] = fixture("models_body.json")
     r = (await client.call_tool("ins_vehicles", {"query": "206"})).structured_content
     assert r["bimebazar"]["brands"][0]["models"] and r["azki"]["brands"][0]["models"]  # a model query works on both
@@ -106,6 +111,7 @@ async def test_places_side_by_side(client, api):
     r = (await client.call_tool("ins_places", {"query": "تهران"})).structured_content
     assert r["bimebazar"]["matches"][0]["province"] == "tehran"
     assert r["azki"]["provinces"][0]["name"] == "تهران"
+    assert by_path(api, "/insurance_api/damage-centers-cities/").url.host == "general.bimebazar.com"
 
 
 async def test_content_side_by_side_and_one_side_missing(client, api):
@@ -122,6 +128,22 @@ async def test_content_side_by_side_and_one_side_missing(client, api):
     assert "error" in r["bimebazar"] and r["azki"]["faq"]
 
 
+async def test_bimebazar_app_router_faq_uses_structured_data(client, api):
+    api["/travel-insurance/"] = (
+        '<meta name="description" content="Guide &amp; rules">'
+        '<script type="application/ld+json">{"@type":"WebPage"}</script>'
+        '<script type="application/ld+json">{"@type":"FAQPage","mainEntity":['
+        '{"name":"Travel coverage?","acceptedAnswer":{"text":"<p>Medical expenses</p>"}},'
+        '{"name":"What is the duration?","acceptedAnswer":{"text":"The whole trip"}}]}</script>'
+    )
+    r = await client.call_tool("ins_content", {"page": "travel", "provider": "bimebazar", "query": "coverage"})
+    assert r.structured_content["bimebazar"] == {
+        "intro": "Guide & rules",
+        "faq": [{"q": "Travel coverage?", "a": "Medical expenses"}],
+    }
+    assert by_path(api, "/travel-insurance/").url.host == "bimebazar.com"
+
+
 def travel_routes(api):
     api["/travel-insurance/"] = page("page_travel.html")
     api["/travel/api/offers/"] = fixture("offers_travel.json")
@@ -135,7 +157,11 @@ async def test_travel_quote_resolves_names_for_both_sites(client, api):
     travel_routes(api)
     args = {"destinations": ["آلمان"], "duration_days": 15, "travellers_0_to_12": 1, "limit": 3}
     r = (await client.call_tool("ins_quote_travel", args)).structured_content
-    assert list(q(by_path(api, "/travel/api/offers/")).items()) == [
+    travel_quote = by_path(api, "/travel/api/offers/")
+    assert by_path(api, "/travel-insurance/").url.host == "general.bimebazar.com"
+    assert travel_quote.url.host == "general.bimebazar.com"
+    assert travel_quote.headers["referer"] == "https://general.bimebazar.com/"
+    assert list(q(travel_quote).items()) == [
         ("country", "67"),
         ("u12_persons", "1"),
         ("u65_persons", "1"),
